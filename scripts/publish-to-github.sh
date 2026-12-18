@@ -15,7 +15,9 @@
 
 set -eu
 cd "$(dirname "$0")/.."
-GITHUB_URL="${GITHUB_URL:-https://github.com/cajohan/kiro-config-public.git}"
+# 默认走 SSH（本机已配 id_ed25519_github + ssh config 条目）；没有 GitHub key 的机器用
+# GITHUB_URL=https://github.com/cajohan/kiro-config-public.git 走 HTTPS + PAT
+GITHUB_URL="${GITHUB_URL:-git@github.com:cajohan/kiro-config-public.git}"
 
 git remote get-url github-public >/dev/null 2>&1 || git remote add github-public "$GITHUB_URL"
 

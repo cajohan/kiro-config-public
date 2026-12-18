@@ -73,7 +73,18 @@ git clone <origin 地址> /tmp/kiro-config && bash /tmp/kiro-config/scripts/publ
 
 克隆命令和首次设置见 `internal-project-notes.md`。之后每次拉最新：`git -C ~/.kiro pull --ff-only`。
 
-注意：`skills/ego-browser` 是指向本机 ego 安装目录的软链接，换机器后以那台 ego 安装时生成的为准；
+### 定时拉取（2026-12-17 起）
+
+`scripts/auto-pull.sh`（launchd `com.john.kiro-config-pull`，每 30 分钟 + 登录时）只做 `fetch` + `merge --ff-only origin/main`，
+不 stash、不 rebase；本地有未推提交、分叉或冲突的未提交改动时快进失败，只写 `/tmp/kiro-config-pull.log`。
+起因：别的会话把规则推到 origin 后，这台 Mac 没 pull，新会话加载的还是旧规则，同一个坑又踩一遍。
+
+- 每台 Mac 都要装一次：把 `~/Library/LaunchAgents/com.john.kiro-config-pull.plist` 里的用户目录按本机改好，
+  `launchctl bootstrap gui/$(id -u) <plist 路径>`。plist 不在仓库里（`~/Library` 不归 `~/.kiro` 管），照 weekly-snapshot 的写法建。
+- 新会话加载的规则可能仍落后最多 30 分钟。拿不准时（尤其另一台 Mac 刚改过规则），开工前手动 `git -C ~/.kiro pull --ff-only`。
+
+注意：`skills/ego-browser` 是指向本机 ego 安装目录的软链接，已加入 `.gitignore`、不再被 git 跟踪（2026-11-23 起；
+之前跟踪时，两台机器的用户名不同会让它一直显示为已修改）。换机器后以那台 ego 安装时生成的为准，拉取后链接缺失就重装 ego；
 规则里如果写死了本机的用户目录路径，用户名不同时要按实际改。
 
 ## 踩过的坑：`git push` 被系统直接杀掉（2026-11-16）

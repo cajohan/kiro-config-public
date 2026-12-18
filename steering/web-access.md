@@ -22,6 +22,28 @@ trigger: always_on
 例外：web_search 这类搜索工具照常用（它是找 URL，不是取页面内容）；
 拿到 URL 后再用 ego 打开看。
 
+## 新建空间后不要用自带的 `p1`，先 `newPage()`（ego 0.6.5.30 起）
+
+新建空间（`createTaskSpace` / `taskSpace`）自带的 `p1` 停在 `chrome://newtab/`，对它做任何操作
+（`goto`、`url()`、`evaluate`、`page.cdp("Page.navigate")`）都报 `Error: Not allowed`，`about:blank` 也一样。
+这不是授权或 ego 坏了，用户那边没有弹窗，不要去查版本、重启 ego，也不要把它当阻塞丢给用户。
+
+每个新空间的第一轮固定这样写：
+
+```js
+const task = await createTaskSpace("<名字>");
+const page = await task.newPage();          // 不带参数；newPage(url) 会报 does not accept arguments
+await task.page("p1").close().catch(() => {});
+await page.goto("<目标地址>");
+console.log(page.label);                    // 通常是 p2，后续轮次用 task.page("p2")
+```
+
+- 后续轮次用打印出来的 label，不要再用 `p1`。
+- 把正常页面 `goto("chrome://newtab/")` 也会让它变得不可操作，同样换新页。
+- 症状判断：所有跳转都 `Not allowed`，但 `task.tabs()`、`listTaskSpaces()` 正常 → 就是这个问题。
+- 2026-12-15 升级后首次踩到。12-17 上午别的会话把它写进了本文件并推到 origin，但这台 Mac 的 `~/.kiro`
+  没 pull，下午新会话加载的还是旧规则，又把它当成 ego 故障报给了用户。之后加了定时 pull，见 `config-sync.md`。
+
 ## 机械性的浏览器操作外包给子 agent
 
 委派方式：`invoke_sub_agent`，`name="ego"`。`~/.kiro/agents/ego.json` 是浏览器专用 agent，
@@ -31,7 +53,8 @@ trigger: always_on
 > 历史：IDE 里委派不到自定义 agent 的 bug（https://github.com/kirodotdev/Kiro/issues/11333，
 > 关联 #11150）在 1.1.x～1.2.56 都存在，期间只能用内置 agent（`wf-coder` / `general-task-execution`）
 > 做上下文隔离。2026-11-20 在 Kiro 1.4.236 复测：`invoke_sub_agent` + `name="ego"` 调用成功，
-> 不再报 `Agent 'ego' not found in registry`。子 agent 回复「具体模型型号未公开」，
+> 不再报 `Agent 'ego' not found in registry`。2026-11-23 升到 1.5.11 后再测，同样调用成功，
+> 但让它自报身份，回的是「Kiro 主会话 agent」，不像 ego.json 里的专用 agent，还没确认是否真的加载了 ego 配置。子 agent 回复「具体模型型号未公开」，
 > **是否真的跑在 luna 还没确认**；看到响应速度/风格不像便宜模型，或账单倍率没降，再回来查。
 > 委派失败时退回内置 `general-task-execution` 做上下文隔离。
 >
@@ -74,6 +97,10 @@ trigger: always_on
 2. 需要登录就立刻 `task.handOff()`，跟用户说一句：「ego 停在 XX 登录页，点一下用户名框选 `<你的账号>` 登录，
    好了回我继续」。不要先自己试一圈再交。
 3. 用户回复后 `takeOverTaskSpace(<id>)` 收回控制权继续。
+
+**例外：US 中台（`<内部域名>`）不用交给用户**（用户 2026-12-17 说明）：它的登录页密码框会自动填好
+（不是 Chrome 的下拉框，是页面自己带出来的），agent 直接点 Login 就能进。HK / SG 中台、CAS 仍然要用户点下拉框。
+具体步骤和过期特征见 `internal-project-notes.md`「US 中台登录」一节。
 
 ## 取不到内容时
 

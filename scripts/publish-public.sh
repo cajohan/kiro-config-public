@@ -31,6 +31,7 @@ find "$tmp" -type f \( -name '*.md' -o -name '*.json' -o -name '*.yaml' -o -name
     s{ssh://git\@[\w.-]*yxzq\.com:\d+/[\w.-]+/[\w.-]+\.git}{<内部 GitLab 仓库地址>}g;
     s{https?://[\w.-]*yxzq\.com[^\s`)）」"\x27]*}{<内部地址>}g;
     s{[\w-]+\.yxzq\.com}{<内部域名>}g;
+    s{[\w-]+\.(usmartus|usmart|finsmart)[\w.-]*\.com}{<内部域名>}g;
     s{john\.chen}{<你的账号>}g;
   '
 

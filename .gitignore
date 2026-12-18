@@ -29,3 +29,5 @@
 .DS_Store
 
 # 公司内部信息（steering/internal-*.md）现在也纳入仓库：只推公司内部 GitLab，绝不能推 GitHub 等公网仓库
+# 机器专属软链接（指向本机 ego 安装目录，每台机器路径不同），不进仓库
+skills/ego-browser

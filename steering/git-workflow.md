@@ -5,6 +5,43 @@ trigger: always_on
 
 # Git 工作流约定
 
+## 仓库可能有别的会话在用：不动原工作副本，在独立 worktree 里做
+
+用户说明（2026-11-26）：同一个仓库经常有别的项目 / 会话同时在改。2026-11-26 做 ZTHK-23028 时，
+我直接在 `youxin-admin` 的原目录里 `git switch` 去建功能分支，而那份工作副本正停在别人的分支
+（`feat/liam_...`）上、还有一处未提交的 `rsbuild.config.ts`，切回来后那处改动的状态说不清了。
+
+**判断**：开工前看 `git branch --show-current` 和 `git status --short`。当前不在 `master`，
+或者工作区有不是我改的东西，就当作别人在用，**不在这个目录里切分支、stash、checkout、reset**。
+
+**做法**：功能分支和部署分支的 cherry-pick 都放到独立 worktree 里：
+
+```bash
+git fetch origin
+git worktree add -b <功能分支> /tmp/<任务名>/<仓库名> origin/master   # 新目录，不影响原目录
+cd /tmp/<任务名>/<仓库名>                                            # 之后所有改动、构建、提交都在这里
+# 构建要依赖：yarn.lock 和原目录一致时可以 ln -s <原目录>/node_modules node_modules（未实测，失败就正常 yarn install）
+git push -u origin <功能分支>
+cd - && git worktree remove /tmp/<任务名>/<仓库名>                   # 用完删掉
+```
+
+部署分支同理：`git worktree add --detach /tmp/<任务名>/<仓库名>-sit origin/<部署分支>`，在里面 cherry-pick / merge，
+`git push origin HEAD:<部署分支>`，推完 `git worktree remove`。
+
+**cherry-pick 不要加 `-x`**（2026-12-10 用户发现 MR 下多出一堆「mentioned in commit」）：`-x` 会在提交说明末尾加
+`(cherry picked from commit <完整sha>)`，GitLab 看到完整 sha 会在**原提交**上记一条「mentioned in commit …」，
+原提交属于你自己的 MR，于是 MR 的 Discussion 里每个提交冒 2 条（SIT 摞一次、UAT 摞一次），共十几条，
+是系统记录、不可解决、也删不掉，推到共享的 sit/uat 分支后改说明又要改写共享历史，只能防止。
+摞到 sit / uat 时用 `git cherry-pick <sha>`，不要 `-x`；需要追溯来源就在合并提交说明里写分支名。
+
+worktree 只隔离文件、暂存区和当前分支，`.git` 里的分支、远程引用、配置还是共用的，所以：
+
+- 只删自己建的分支（带 `john` 或任务前缀的临时分支），不删、不改别人的分支。
+- 不跑 `git gc`、`git worktree prune`，不改 `git config`。
+- 两边同时 fetch 偶尔报 `cannot lock ref`，重试一次即可。
+- 原目录本来就在 `master` 且工作区干净时，可以照常在原目录做，不强制用 worktree。
+- 不需要为此再 clone 一个仓库；只有要用不同 git 配置、或另一边会做 gc 这类破坏性操作时才考虑。
+
 ## 合并后切回原分支
 
 合并到部署/集成分支后，**必须切回执行合并前所在的工作分支**，不要停留在部署分支上。
@@ -153,7 +190,11 @@ git branch -r --contains <本次首个提交>            # 应只列出自己的
 - 流程：改完 → 构建 → ego 验证 → review（按 `code-review.md`）→ commit → 推功能分支 → 合 sit（带构建标记）→ 查 pipeline → SIT 实测。
 - **后端（Java）仓库例外**：各环境都是手动发镜像，合完部署分支就停，不加构建标记；但每次推送触发的 pipeline 要立刻取消，见 `internal-project-notes.md`「后端仓库不用管 CI/CD」。
 - **没开发完的**（例如接口还没对接、后端未就绪、只做了一半）：只 commit 并推到远程功能分支，**不合 sit**，回复里说明为什么没发。
-- uat / master 不在此列：发 uat 仍按用户指示，master 仍只走 MR。
+- uat / master 不在此列：master 仍只走 MR。
+- **发 uat 一律先跟用户确认**（用户 2026-12-15 要求：「以后 uat 要谨慎点，跟我确认再发」）。
+  不要因为「改完发了 sit」「之前说过发 uat」就顺手发 uat；每次发之前问清楚：发哪个仓库（HK / SG、user-server / user-admin 各自算一个）、
+  发哪些提交。一句「uat 也发了吧」只算当次、当时讨论的那批仓库，范围不明确时按最小范围问，不要自己推断成全部。
+  踩过：2026-11-20 一句「uat 也发了吧」我按 HK + SG 共 4 个仓库全发了；2026-12-04 修 SG fundAccount 后又自己把修复合进 uat-261105，用户都没要求。
 
 ## 本地功能分支要推到远程，并保持同步
 
@@ -214,11 +255,14 @@ git checkout <原分支>
 
 | 选项 | 怎么选 |
 |---|---|
-| 审核人 | **选自己**（Assignee：点 "Assign to me"） |
+| 指派人 / 审核人（Assignee） | **鲁俊佐**（2026-12-02 起，原来是选自己；GitLab 用户名和 id 见 `internal-project-notes.md`，API 创建 MR 时填 `assignee_id`） |
 | Delete source branch when merge request is accepted（合并后删除源分支） | **勾选** |
 | Squash commits when merge request is accepted（合并后压缩提交） | **不勾选** |
 
 源分支由 MR 自动删除，不用自己 `git push origin --delete`。
+
+**MR 提完要去读评论**：机器人 `web-public` 会贴 `Codex Code Review`（含「🔴 严重问题」）。
+有严重问题先排查再让用户合，读法和处理见 `code-review.md`「提 MR 之后：读平台自动评审的评论」。
 
 ### 构建标记写在哪
 
